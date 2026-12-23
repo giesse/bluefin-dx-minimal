@@ -1,0 +1,105 @@
+name: Build and verify Bluefin DX minimal
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 9 * * *'
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+concurrency:
+  group: bluefin-dx-minimal-stable
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    if: github.ref == 'refs/heads/main'
+    env:
+      IMAGE: ghcr.io/giesse/bluefin-dx-minimal
+      BASE_REPO: ghcr.io/ublue-os/bluefin-dx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+      - name: Check tooling
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null || ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman skopeo
+          fi
+          bash -n build-gabvorak.sh
+      - name: Resolve and verify upstream image
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == schedule ]]; then
+            digest=$(skopeo inspect --override-arch amd64 --format '{{.Digest}}' "docker://$BASE_REPO:stable")
+          else
+            digest=$(sed -n 's/^ARG BASE=.*@\(sha256:[0-9a-f]*\)$/\1/p' Containerfile)
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          base="$BASE_REPO@$digest"
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          trustdir="$RUNNER_TEMP/registry-trust"
+          mkdir -p "$trustdir"
+          printf 'docker:\n  ghcr.io/ublue-os:\n    use-sigstore-attachments: true\n' > "$trustdir/upstream.yaml"
+          cp trust/registry.yaml "$trustdir/custom.yaml"
+          jq -n --arg key "$PWD/trust/ublue-os.pub" --arg backup "$PWD/trust/ublue-os-backup.pub" --arg own "$PWD/trust/cosign.pub" --arg image "$IMAGE" '
+            {default:[{type:"reject"}], transports:{docker:{
+              "ghcr.io/ublue-os":[{type:"sigstoreSigned",keyPaths:[$key,$backup],signedIdentity:{type:"matchRepository"}}],
+              ($image):[{type:"sigstoreSigned",keyPath:$own,signedIdentity:{type:"matchRepository"}}]
+            }, "containers-storage":{"":[{type:"insecureAcceptAnything"}]}}}' > "$trustdir/policy.json"
+          sudo skopeo --policy "$trustdir/policy.json" --registries.d "$trustdir" copy --preserve-digests \
+            "docker://$base" "containers-storage:$base"
+      - name: Build and smoke test
+        run: |
+          set -euo pipefail
+          sudo podman build --pull=never --platform linux/amd64 \
+            --build-arg "BASE=$BASE" --label "org.opencontainers.image.source=https://github.com/giesse/bluefin-dx-minimal" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.base.digest=${BASE##*@}" \
+            -t localhost/bluefin-dx-minimal:ci .
+          sudo podman run --rm --network none --entrypoint /bin/bash localhost/bluefin-dx-minimal:ci -c '
+            set -e
+            rpm -q git-daemon xkeyboard-config
+            ! rpm -q chatgpt
+            test "$(systemctl --root=/ is-enabled git.socket || true)" = disabled
+            for layout in us it; do
+              printf "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+%s(gabvorak)+inet(evdev)\" }; };\n" "$layout" > "/tmp/$layout.xkb"
+              xkbcomp -w 0 -I/usr/share/xkeyboard-config-2 -xkb "/tmp/$layout.xkb" "/tmp/$layout.compiled"
+              grep -A3 "key <AC01>" "/tmp/$layout.compiled" | grep agrave
+              rm -f "/tmp/$layout.xkb" "/tmp/$layout.compiled"
+            done
+            bootc container lint'
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: 'v3.1.5'
+      - name: Publish candidate and sign
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$COSIGN_PRIVATE_KEY"
+          test -n "$COSIGN_PASSWORD"
+          tag="build-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID"
+          sudo podman push --authfile "$HOME/.docker/config.json" --digestfile "$RUNNER_TEMP/digest" \
+            localhost/bluefin-dx-minimal:ci "docker://$IMAGE:$tag"
+          digest=$(cat "$RUNNER_TEMP/digest")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"
+          echo "digest=$digest" >> "$GITHUB_ENV"
+      - name: Verify signature and promote stable
+        run: |
+          set -euo pipefail
+          trustdir="$RUNNER_TEMP/registry-trust"
+          skopeo --policy "$trustdir/policy.json" --registries.d "$trustdir" copy --preserve-digests \
+            --src-authfile "$HOME/.docker/config.json" --dest-authfile "$HOME/.docker/config.json" \
+            "docker://$IMAGE@$digest" "docker://$IMAGE:stable"
+          echo "Verified and promoted $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"

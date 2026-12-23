@@ -1,0 +1,105 @@
+diff --git a/rules/base.xml b/rules/base.xml
+--- a/rules/base.xml
++++ b/rules/base.xml
+@@ -3053,6 +3053,12 @@
+         </variant>
+         <variant>
+           <configItem>
++            <name>gabvorak</name>
++            <description>English (Gabvorak)</description>
++          </configItem>
++        </variant>
++        <variant>
++          <configItem>
+             <name>dvorak-intl</name>
+             <description>English (Dvorak, intl., with dead keys)</description>
+           </configItem>
+@@ -4890,6 +4896,12 @@
+       <variantList>
+         <variant>
+           <configItem>
++            <name>gabvorak</name>
++            <description>Italian (Gabvorak)</description>
++          </configItem>
++        </variant>
++        <variant>
++          <configItem>
+             <name>nodeadkeys</name>
+             <description>Italian (no dead keys)</description>
+           </configItem>
+diff --git a/symbols/us b/symbols/us
+--- a/symbols/us
++++ b/symbols/us
+@@ -259,5 +259,29 @@
+ };
+ 
++partial alphanumeric_keys
++xkb_symbols "gabvorak" {
++
++    name[Group1] = "English (Gabvorak)";
++
++    include "us(dvorak)"
++
++    key <BKSL> { [backslash,        bar,     notsign, brokenbar] };
++
++    key <AE02> { [        2,         at, twosuperior] };
++    key <AE04> { [        4,     dollar,  onequarter, oneeighth] };
++
++    key <AD03> { [   period,    greater,      eacute,    Eacute] };
++
++    key <AC01> { [        a,          A,      agrave,    Agrave] };
++    key <AC02> { [        o,          O,      ograve,    Ograve] };
++    key <AC03> { [        e,          E,      egrave,    Egrave] };
++    key <AC04> { [        u,          U,      uacute,    Uacute] };
++    key <AC05> { [        i,          I,      iacute,    Iacute] };
++    key <AC11> { [    minus, underscore, dead_macron] };
++
++    include "level3(ralt_switch)"
++};
++
+ // Dvorak intl., with dead keys
+ // Olivier Mehani (shtrom-xorg@ssji.net)
+ // Reproduce the per-key mapping of us(intl) for the dvorak layout
+diff --git a/symbols/it b/symbols/it
+--- a/symbols/it
++++ b/symbols/it
+@@ -165,6 +165,39 @@
+     key <AB10> {[ minus, underscore ]};
+ };
+ 
++partial alphanumeric_keys
++xkb_symbols "gabvorak" {
++
++    include "us(dvorak)"
++
++    name[Group1] = "Italian (Gabvorak)";
++
++    key <TLDE> { [ backslash,  bar,         notsign,        brokenbar      ] };
++    key <BKSL> { [ asciitilde, EuroSign,    dead_tilde                     ] };
++    
++    key <AE02> { [ 2,          grave,       twosuperior,    dead_grave     ] };
++    key <AE04> { [ 4,          dollar,      onequarter,     oneeighth      ] };
++    key <AE06> { [ 6,          ampersand                                   ] };
++    key <AE07> { [ 7,          degree,      dead_abovering                 ] };
++    key <AE08> { [ 8,          parenleft                                   ] };
++    key <AE09> { [ 9,          parenright                                  ] };
++    key <AE10> { [ 0,          asciicircum, dead_circumflex                ] };
++
++    key <AD02> { [ comma,      at,          dead_cedilla                   ] };
++    key <AD03> { [ period,     asterisk,    eacute,         Eacute         ] };
++
++    key <AC01> { [ a,          A,           agrave,         Agrave         ] };
++    key <AC02> { [ o,          O,           ograve,         Ograve         ] };
++    key <AC03> { [ e,          E,           egrave,         Egrave         ] };
++    key <AC04> { [ u,          U,           uacute,         Uacute         ] };
++    key <AC05> { [ i,          I,           iacute,         Iacute         ] };
++    key <AC11> { [ minus,      underscore,  dead_macron                    ] };
++
++    key <LSGT> { [ less,       greater,     guillemotleft,  guillemotright ] };
++
++    include "level3(ralt_switch)"
++};
++
+ xkb_symbols "olpc" {
+ 
+     include "it(basic)"

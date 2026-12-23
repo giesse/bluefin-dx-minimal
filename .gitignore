@@ -1,0 +1,6 @@
+*.key
+password
+*.log
+*.rpm
+*.deb
+*.zip

@@ -1,0 +1,3 @@
+docker:
+  ghcr.io/giesse/bluefin-dx-minimal:
+    use-sigstore-attachments: true
